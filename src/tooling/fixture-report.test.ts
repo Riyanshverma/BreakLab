@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { expect, test } from "vitest";
 import { catalog } from "../content";
+import { audit } from "../grading";
 import { report } from "./fixture-report";
 
 const coupon = catalog.find((lab) => lab.id === "coupon-boundary")!;
@@ -138,6 +139,27 @@ test("the command audits declared failures before printing any rows", async () =
   );
   expect(output).not.toContain("Fixture ");
 });
+
+test.each([
+  ["vanishing-cart", "twice", 3, "cart.missing", 0],
+  ["vanishing-cart", "twice", 3, "cart.notebook.count", 0],
+  ["vanishing-cart", "twice", 3, "__proto__", 0],
+  // Exists only in the actual row: the expected results are still empty.
+  ["stale-search", "waiting", 3, "results.0", "ca #1"],
+])(
+  "an invalid failure path is located in %s/%s at step %i: %s",
+  async (id, fixture, step, path, value) => {
+    const lab = structuredClone(catalog.find((entry) => entry.id === id)!);
+    lab.fixtures.find((entry) => entry.id === fixture)!.outcomes.original = {
+      step,
+      path,
+      value,
+    };
+    const message = `${id}/${fixture}/original has an invalid failure path "${path}"; it must exist in both the actual and expected state`;
+    await expect(audit(lab)).rejects.toThrow(message);
+    expect(await report(id, [lab])).toEqual({ status: 1, output: message });
+  },
+);
 
 test("an invalid reference state points to the event and schema field", async () => {
   const lab = { ...coupon, reference: "function step() { return {} }" };
