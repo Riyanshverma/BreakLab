@@ -8,6 +8,10 @@ const coupon = catalog.find((lab) => lab.id === "coupon-boundary")!;
 test("coupon report lists the rejected and accepted patches in declaration order", async () => {
   const expected = `Lab: coupon-boundary
 
+Expected verdicts:
+- lower: Request changes
+- strict: Approve
+
 Fixture  | original | reference | lower   | strict
 ---------|----------|-----------|---------|-------
 boundary | fail: 3  | pass      | pass    | pass
@@ -25,6 +29,41 @@ Informational (identical pass/fail patterns):
 - below and change share the same pattern across all variants.
 - twice, invalid and empty share the same pattern across all variants.`;
   expect(await report(coupon.id)).toEqual({ status: 0, output: expected });
+});
+
+test("expected verdicts follow each patch's approve flag, not its ID", async () => {
+  const [lower, strict] = coupon.candidates;
+  const lab = {
+    ...coupon,
+    id: "swapped-verdicts",
+    candidates: [
+      { ...strict, id: "lower" },
+      { ...lower, id: "strict" },
+      { ...strict, id: "also-approved" },
+    ],
+    fixtures: coupon.fixtures.map((fixture) => ({
+      ...fixture,
+      outcomes: {
+        original: fixture.outcomes.original,
+        lower: "pass" as const,
+        strict: fixture.outcomes.lower,
+        "also-approved": "pass" as const,
+      },
+    })),
+  };
+  const { status, output } = await report(lab.id, [lab]);
+  expect(status).toBe(0);
+  expect(output).toContain(`Lab: swapped-verdicts
+
+Expected verdicts:
+- lower: Approve
+- strict: Request changes
+- also-approved: Approve
+
+Fixture  | original | reference | lower | strict  | also-approved
+---------|----------|-----------|-------|---------|--------------
+boundary | fail: 3  | pass      | pass  | pass    | pass
+below    | pass     | pass      | pass  | fail: 2 | pass`);
 });
 
 test("redundant cases remain evidence even when the first mismatch moves", async () => {
