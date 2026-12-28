@@ -225,8 +225,8 @@ function Library({ directory = false }: { directory?: boolean }) {
   );
 }
 export function Diff({ lab, source }: { lab: Lab; source: string }) {
-  const old = lab.original.trimEnd().split("\n"),
-    updated = source.trimEnd().split("\n");
+    const old = lab.original.trimEnd().split(/\r?\n/),
+    updated = source.trimEnd().split(/\r?\n/);
   while (old.length && old[0] === updated[0]) {
     old.shift();
     updated.shift();
