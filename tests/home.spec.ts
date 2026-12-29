@@ -113,6 +113,35 @@ test("section navigation and FAQ work with browser history", async ({
   await expect(page.locator("#how")).toBeFocused();
 });
 
+test("the header resumes the role saved by the current visit", async ({
+  page,
+}) => {
+  await page.goto("/#/lab/coupon-boundary/tester");
+  await page.waitForFunction(
+    () =>
+      JSON.parse(localStorage.getItem("breaklab:v1:coupon-boundary:1") ?? "{}")
+        .lastRole === "tester",
+  );
+  const nav = page.getByRole("navigation", { name: "Main" });
+  const resume = nav.getByRole("link", { name: "Resume", exact: true });
+  await expect(resume).toHaveAttribute("href", "#/lab/coupon-boundary/tester");
+
+  await page
+    .getByRole("navigation", { name: "Coupon boundary roles" })
+    .getByRole("link", { name: /Developer/ })
+    .click();
+  await expect(resume).toHaveAttribute(
+    "href",
+    "#/lab/coupon-boundary/developer",
+  );
+
+  page.on("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "Clear lab data" }).click();
+  await expect(
+    nav.getByRole("link", { name: "Start a lab", exact: true }),
+  ).toHaveAttribute("href", "#/lab/vanishing-cart/detective");
+});
+
 test("How it works raises each role icon on hover and keyboard focus", async ({
   page,
 }) => {

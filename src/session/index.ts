@@ -81,6 +81,13 @@ function read(k: string) {
     return null;
   }
 }
+// A tab gets no storage event for its own writes.
+const writeListeners = new Set<() => void>();
+const wrote = () => writeListeners.forEach((listener) => listener());
+export function onWrite(listener: () => void) {
+  writeListeners.add(listener);
+  return () => void writeListeners.delete(listener);
+}
 export function save(progress: Progress): void {
   const k = key(progress);
   const raw = JSON.stringify(progress);
@@ -90,6 +97,7 @@ export function save(progress: Progress): void {
   } catch {
     fallback.set(k, raw);
   }
+  wrote();
 }
 export function load(lab: Lab): Progress {
   try {
@@ -272,6 +280,7 @@ function controller(lab: Lab, role: Role) {
     for (const k of [...fallback.keys()]) {
       if (k.startsWith(prefix)) fallback.delete(k);
     }
+    wrote();
     conflicts.delete(key(lab));
     baseline = null;
     const freshProgress = fresh(lab);
