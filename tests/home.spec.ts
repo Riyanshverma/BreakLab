@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 for (const viewport of [
   { width: 1280, height: 720 },
@@ -218,6 +218,154 @@ test("selecting a role synchronizes artwork, task and destination", async ({
       .getByRole("navigation", { name: "Main" })
       .getByRole("link", { name: "Resume", exact: true }),
   ).toHaveAttribute("href", "#/lab/vanishing-cart/detective");
+});
+
+const titles = (page: Page) => page.locator("article h2");
+const cartCards = ["Cart at capacity", "The half-restored order"];
+async function expectFilters(page: Page, search: string, difficulty: string) {
+  await expect(page.getByRole("searchbox")).toHaveValue(search);
+  await expect(
+    page
+      .getByRole("region", { name: "Lab library" })
+      .getByRole("button", { pressed: true }),
+  ).toHaveText([difficulty]);
+}
+const expectSaved = (page: Page, search: string) =>
+  expect.poll(() => page.evaluate(() => history.state?.search)).toBe(search);
+// The URL changes before hashchange runs, so also wait for the directory to go.
+async function expectLab(page: Page) {
+  await expect(page).toHaveURL(/cart-capacity/);
+  await expect(page.getByRole("searchbox")).toHaveCount(0);
+}
+async function openCartCapacity(page: Page) {
+  await page
+    .getByRole("link", { name: "Cart at capacity", exact: true })
+    .click();
+  await expectLab(page);
+}
+
+test("Back from a lab restores the directory filters without extra history entries", async ({
+  page,
+}) => {
+  await page.goto("/#/labs");
+  const snapshot = () =>
+    page.evaluate(() => ({
+      length: history.length,
+      storage: JSON.stringify(localStorage),
+    }));
+  const before = await snapshot();
+  await page.getByRole("button", { name: "Intermediate", exact: true }).click();
+  await page.getByRole("searchbox").pressSequentially("cart");
+  await expect(titles(page)).toHaveText(cartCards);
+  await expectSaved(page, "cart");
+  expect(await snapshot()).toEqual(before);
+
+  await openCartCapacity(page);
+  await page.goBack();
+  await expectFilters(page, "cart", "Intermediate");
+  await expect(titles(page)).toHaveText(cartCards);
+
+  await page.goForward();
+  await expectLab(page);
+  await page.goBack();
+  await expectFilters(page, "cart", "Intermediate");
+  await expect(titles(page)).toHaveText(cartCards);
+});
+
+test("a reload keeps the directory filters and a new visit starts unfiltered", async ({
+  page,
+}) => {
+  await page.goto("/#/labs");
+  await page.getByRole("button", { name: "Intermediate", exact: true }).click();
+  await page.getByRole("searchbox").fill("cart");
+  await expectSaved(page, "cart");
+  await page.reload();
+  await expectFilters(page, "cart", "Intermediate");
+  await expect(titles(page)).toHaveText(cartCards);
+
+  await openCartCapacity(page);
+  await page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("link", { name: "Labs", exact: true })
+    .click();
+  await expectFilters(page, "", "All");
+  await expect(titles(page)).toHaveCount(6);
+
+  await page.goBack();
+  await expectLab(page);
+  await page.goBack();
+  await expectFilters(page, "cart", "Intermediate");
+  await expect(titles(page)).toHaveText(cartCards);
+});
+
+test("Back after resetting an empty search shows every lab", async ({
+  page,
+}) => {
+  await page.goto("/#/labs");
+  await page.getByRole("searchbox").fill("no lab matches this");
+  await page.getByRole("button", { name: "Reset filters" }).click();
+  await openCartCapacity(page);
+  await page.goBack();
+  await expectFilters(page, "", "All");
+  await expect(titles(page)).toHaveCount(6);
+});
+
+test("the directory ignores unusable history state", async ({ page }) => {
+  await page.goto("/#/labs");
+  for (const state of [
+    null,
+    "text",
+    5,
+    { difficulty: "Retired", search: 5 },
+    { difficulty: ["All"], search: null },
+  ]) {
+    await expectSaved(page, "");
+    await page.evaluate((value) => history.replaceState(value, ""), state);
+    await page.reload();
+    await expectFilters(page, "", "All");
+    await expect(titles(page)).toHaveCount(6);
+  }
+  await expectSaved(page, "");
+  await page.evaluate(() =>
+    history.replaceState({ difficulty: "Retired", search: "cart" }, ""),
+  );
+  await page.reload();
+  await expectFilters(page, "cart", "All");
+  await expect(titles(page)).toHaveText(["Vanishing cart", ...cartCards]);
+});
+
+test("fast typing saves the latest search without flooding browser history", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const counted = window as Window & { saves?: number };
+    const replaceState = history.replaceState.bind(history);
+    history.replaceState = (...args) => {
+      counted.saves = (counted.saves ?? 0) + 1;
+      replaceState(...args);
+    };
+  });
+  const errors: Error[] = [];
+  page.on("pageerror", (error) => errors.push(error));
+  await page.goto("/#/labs");
+  await page.getByRole("searchbox").evaluate((input: HTMLInputElement) => {
+    const { set } = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )!;
+    for (let i = 1; i <= 260; i++) {
+      set!.call(input, i < 260 ? "x" + i : "cart");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  });
+  await openCartCapacity(page);
+  await page.goBack();
+  await expectFilters(page, "cart", "All");
+  await expect(titles(page)).toHaveCount(3);
+  expect(
+    await page.evaluate(() => (window as Window & { saves?: number }).saves),
+  ).toBeLessThan(100);
+  expect(errors).toEqual([]);
 });
 
 test("mobile navigation, filtered directory and recovery", async ({ page }) => {

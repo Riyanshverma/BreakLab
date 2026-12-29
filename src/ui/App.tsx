@@ -111,9 +111,28 @@ function recentLab() {
   return entries.find((e) => next(e.p)) ?? entries[0];
 }
 
+const difficulties = ["All", ...new Set(labs.map((l) => l.difficulty))];
+// Filters stay on the history entry so Back restores them; new visits show all.
+function savedFilters() {
+  const { difficulty, search } = history.state ?? {};
+  return {
+    difficulty: difficulties.includes(difficulty) ? difficulty : "All",
+    search: typeof search === "string" ? search : "",
+  };
+}
+
 function Library({ directory = false }: { directory?: boolean }) {
-  const [difficulty, setDifficulty] = useState("All");
-  const [search, setSearch] = useState("");
+  const saved = directory ? savedFilters() : undefined;
+  const [difficulty, setDifficulty] = useState(saved?.difficulty ?? "All");
+  const [search, setSearch] = useState(saved?.search ?? "");
+  const save = () => {
+    if (directory) history.replaceState({ difficulty, search }, "");
+  };
+  // Debounced: past the browser's replaceState limit, Chromium ignores link clicks.
+  useEffect(() => {
+    const timer = setTimeout(save, 200);
+    return () => clearTimeout(timer);
+  }, [directory, difficulty, search]);
   const searchRef = useRef<HTMLInputElement>(null);
   const first = recentLab().lab;
   const filtered = [first, ...labs.filter((l) => l !== first)].filter(
@@ -133,6 +152,8 @@ function Library({ directory = false }: { directory?: boolean }) {
     <section
       className={directory ? s.directory : s.gallery}
       aria-label="Lab library"
+      // A link can be followed before the timer fires.
+      onClickCapture={save}
     >
       <div className={s.catalogHead} data-reveal={!directory || undefined}>
         {directory ? (
@@ -149,7 +170,7 @@ function Library({ directory = false }: { directory?: boolean }) {
         )}
       </div>
       <div className={s.filters}>
-        {["All", ...new Set(labs.map((l) => l.difficulty))].map((d) => (
+        {difficulties.map((d) => (
           <button
             key={d}
             aria-pressed={d === difficulty}
