@@ -311,7 +311,16 @@ test("Back after resetting an empty search shows every lab", async ({
 });
 
 test("the directory ignores unusable history state", async ({ page }) => {
-  await page.goto("/#/labs");
+  // The open directory saves its own state, so plant this from another page.
+  const openWith = async (state: unknown) => {
+    await page.goto("/#/contribute");
+    await expect(page.getByRole("searchbox")).toHaveCount(0);
+    await page.evaluate(
+      (value) => history.pushState(value, "", "#/labs"),
+      state,
+    );
+    await page.reload();
+  };
   for (const state of [
     null,
     "text",
@@ -319,20 +328,54 @@ test("the directory ignores unusable history state", async ({ page }) => {
     { difficulty: "Retired", search: 5 },
     { difficulty: ["All"], search: null },
   ]) {
-    await expectSaved(page, "");
-    await page.evaluate((value) => history.replaceState(value, ""), state);
-    await page.reload();
+    await openWith(state);
     await expectFilters(page, "", "All");
     await expect(titles(page)).toHaveCount(6);
   }
-  await expectSaved(page, "");
-  await page.evaluate(() =>
-    history.replaceState({ difficulty: "Retired", search: "cart" }, ""),
-  );
-  await page.reload();
+  await openWith({ difficulty: "Retired", search: "cart" });
   await expectFilters(page, "cart", "All");
   await expect(titles(page)).toHaveText(["Vanishing cart", ...cartCards]);
 });
+
+for (const exit of ["a header link", "a reload", "Back"]) {
+  test(`a filter changed right before ${exit} is kept`, async ({ page }) => {
+    await page.goto("/#/");
+    await page.goto("/#/labs");
+    const search = page.getByRole("searchbox");
+    await search.fill("ca");
+    await expectSaved(page, "ca");
+    // Let the last save age, as it has when someone pauses before typing again.
+    await page.waitForTimeout(300);
+    const reloaded = exit === "a reload" && page.waitForEvent("load");
+    await search.evaluate(async (input: HTMLInputElement, exit) => {
+      const frame = () => new Promise(requestAnimationFrame);
+      const { set } = Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )!;
+      // A link or reload also has to save the last of several quick changes.
+      for (const value of exit === "Back" ? ["cart"] : ["car", "cart"]) {
+        set!.call(input, value);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        await frame();
+      }
+      setTimeout(() => {
+        if (exit === "a reload") location.reload();
+        else if (exit === "Back") history.back();
+        else
+          document
+            .querySelector<HTMLElement>('header a[href="#/contribute"]')!
+            .click();
+      });
+    }, exit);
+    if (reloaded) await reloaded;
+    else {
+      await expect(search).toHaveCount(0);
+      await (exit === "Back" ? page.goForward() : page.goBack());
+    }
+    await expectFilters(page, "cart", "All");
+  });
+}
 
 test("fast typing saves the latest search without flooding browser history", async ({
   page,

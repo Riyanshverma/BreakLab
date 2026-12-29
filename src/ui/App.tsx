@@ -125,13 +125,26 @@ function Library({ directory = false }: { directory?: boolean }) {
   const saved = directory ? savedFilters() : undefined;
   const [difficulty, setDifficulty] = useState(saved?.difficulty ?? "All");
   const [search, setSearch] = useState(saved?.search ?? "");
-  const save = () => {
-    if (directory) history.replaceState({ difficulty, search }, "");
-  };
-  // Debounced: past the browser's replaceState limit, Chromium ignores link clicks.
+  const savedAt = useRef(0);
+  // Spaced out: past the browser's replaceState limit, Chromium ignores link clicks.
   useEffect(() => {
-    const timer = setTimeout(save, 200);
-    return () => clearTimeout(timer);
+    if (!directory) return;
+    const save = () => history.replaceState({ difficulty, search }, "");
+    const timer = setTimeout(
+      () => {
+        savedAt.current = Date.now();
+        save();
+      },
+      Math.max(0, savedAt.current + 200 - Date.now()),
+    );
+    // A link or reload can leave before the timer fires.
+    window.addEventListener("click", save, true);
+    window.addEventListener("beforeunload", save);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("click", save, true);
+      window.removeEventListener("beforeunload", save);
+    };
   }, [directory, difficulty, search]);
   const searchRef = useRef<HTMLInputElement>(null);
   const first = recentLab().lab;
@@ -152,8 +165,6 @@ function Library({ directory = false }: { directory?: boolean }) {
     <section
       className={directory ? s.directory : s.gallery}
       aria-label="Lab library"
-      // A link can be followed before the timer fires.
-      onClickCapture={save}
     >
       <div className={s.catalogHead} data-reveal={!directory || undefined}>
         {directory ? (
