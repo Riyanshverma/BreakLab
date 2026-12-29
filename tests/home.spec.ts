@@ -399,6 +399,8 @@ test("fast typing saves the latest search without flooding browser history", asy
     for (let i = 1; i <= 260; i++) {
       set!.call(input, i < 260 ? "x" + i : "cart");
       input.dispatchEvent(new Event("input", { bubbles: true }));
+      // Only links leave the page, so other clicks must not add saves.
+      input.click();
     }
   });
   await openCartCapacity(page);

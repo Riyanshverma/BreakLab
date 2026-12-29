@@ -138,11 +138,14 @@ function Library({ directory = false }: { directory?: boolean }) {
       Math.max(0, savedAt.current + 200 - Date.now()),
     );
     // A link or reload can leave before the timer fires.
-    window.addEventListener("click", save, true);
+    const follow = ({ target }: MouseEvent) => {
+      if (target instanceof Element && target.closest("a")) save();
+    };
+    window.addEventListener("click", follow, true);
     window.addEventListener("beforeunload", save);
     return () => {
       clearTimeout(timer);
-      window.removeEventListener("click", save, true);
+      window.removeEventListener("click", follow, true);
       window.removeEventListener("beforeunload", save);
     };
   }, [directory, difficulty, search]);
