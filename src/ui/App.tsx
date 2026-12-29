@@ -16,7 +16,7 @@ import {
   GitPullRequest,
 } from "lucide-react";
 import { catalog, type Lab } from "../content";
-import { load, roles, type Role, type Progress } from "../session";
+import { load, onWrite, roles, type Role, type Progress } from "../session";
 import { expectation } from "../grading/roles";
 import { Art } from "./Art";
 import { actionLabel } from "./Simulation";
@@ -386,13 +386,13 @@ function Debrief({ lab }: { lab: Lab }) {
   );
 }
 function Contribute() {
-  const people = new Map(
-    labs.flatMap((lab) =>
-      [lab.author, ...(lab.credits ?? [])].map(
-        (person) => [person.url, person.name] as const,
-      ),
-    ),
-  );
+  const people = new Map<string, { url: string; name: string }>();
+  for (const lab of labs) {
+    for (const person of [lab.author, ...(lab.credits ?? [])]) {
+      const key = person.url.toLowerCase();
+      if (!people.has(key)) people.set(key, person);
+    }
+  }
   return (
     <article className={s.paper}>
       <span className={s.meta}>Open source</span>
@@ -437,7 +437,7 @@ function Contribute() {
       </a>
       <h2>Lab authors and contributors</h2>
       <div className={s.people}>
-        {Array.from(people, ([url, name]) => (
+        {Array.from(people.values(), ({ url, name }) => (
           <a key={url} href={url}>
             {name}
             <ArrowUpRight />
@@ -524,11 +524,16 @@ function focusDestination(hash: string, animate: boolean) {
   else window.scrollTo({ top: 0, left: 0, behavior });
 }
 
+function resumeTarget() {
+  const { lab, p } = recentLab();
+  return p.visited ? link(lab, next(p) ? p.lastRole : "debrief") : undefined;
+}
+
 export function App() {
   // This rechecks the hash after subscribing, so an early change is not lost.
   const hash = useSyncExternalStore(onHashChange, currentHash);
   const { heading, page } = resolve(hash);
-  const recent = recentLab();
+  const resume = useSyncExternalStore(onWrite, resumeTarget);
   const home = ["#/", "#/how", "#/faq"].includes(hash);
   const wasHome = useRef(false);
   const main = useRef<HTMLElement>(null);
@@ -560,11 +565,7 @@ export function App() {
         hash={hash}
         current={currentSection(hash)}
         onCurrentLink={() => focusDestination(hash, true)}
-        resume={
-          recent.p.visited
-            ? link(recent.lab, next(recent.p) ? recent.p.lastRole : "debrief")
-            : undefined
-        }
+        resume={resume}
       />
       <main
         ref={main}
