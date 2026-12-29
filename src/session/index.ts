@@ -81,15 +81,22 @@ function read(k: string) {
     return null;
   }
 }
-export function save(progress: Progress): void {
-  const k = key(progress);
-  const raw = JSON.stringify(progress);
+function write(k: string, raw: string) {
   try {
     localStorage.setItem(k, raw);
     fallback.delete(k);
   } catch {
     fallback.set(k, raw);
   }
+}
+export function save(progress: Progress): void {
+  write(key(progress), JSON.stringify(progress));
+}
+// Outside every lab's prefix, so clearing lab data keeps the preference.
+const editorKey = "breaklab:editor";
+export const prefersPlainText = () => read(editorKey) === "plain";
+export function savePlainText(plain: boolean): void {
+  write(editorKey, plain ? "plain" : "code");
 }
 export function load(lab: Lab): Progress {
   try {
